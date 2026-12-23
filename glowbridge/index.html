@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Glowbridge</title>
-<meta name="claude:search" content="Glowbridge is a falling-block puzzle game for phones. Players steer drifting clusters of sea creatures and link one kind from the left cliff to the right cliff to set them free, with chains, levels and a best score. It looks like a deep teal lagoon with round, big-eyed animals. Also: touch arcade game, block puzzle, matching game.">
+<meta name="claude:search" content="Glowbridge is a falling-block puzzle game for phones. Players steer drifting clusters of sea creatures, fill whole rows, or link one kind from cliff to cliff to set them free, with chains, levels and a best score. It looks like a deep teal lagoon with round, big-eyed animals. Also: touch arcade game, block puzzle, matching game.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -37,7 +37,7 @@ nav button{height:60px}
 h1{margin:0;font-size:46px;line-height:1.05;font-weight:800}
 #panel p{margin:0;max-width:19em;white-space:pre-line}
 #go{background:var(--coral);color:#3a0d08;font-size:20px;font-weight:800;padding:10px 34px;box-shadow:0 4px 0 #b3483a}
-#fresh,#snd{padding:8px 20px}
+#fresh{padding:8px 20px}
 @media(max-height:600px){nav button{height:46px}h1{font-size:34px}}
 </style>
 </head>
@@ -55,12 +55,11 @@ h1{margin:0;font-size:46px;line-height:1.05;font-weight:800}
 <canvas id="board" role="img" aria-label="Game board"></canvas>
 <section id="panel">
 <h1 id="title">Glowbridge</h1>
-<p id="msg">Link one kind of creature from the left cliff to the right cliff to set them free. Diagonals count.
+<p id="msg">Fill a whole row to clear it. Or link one kind from cliff to cliff, diagonals too, to free the whole group.
 
 Drag to steer. Tap to turn. Flick down to drop.</p>
 <button id="go">Play</button>
 <button id="fresh" hidden>Start over</button>
-<button id="snd">Sound on</button>
 </section>
 </div>
 <nav>
@@ -96,10 +95,12 @@ function turn(b,p){
   if(fits(b,p,dx,dy,c)){p.c=c;p.x+=dx;p.y+=dy;return true}
  return false;
 }
-// Indexes of every creature in a group that touches both cliffs
+// Indexes of every creature in a full row, or in a group that touches both cliffs
 function bridges(b){
- const out=[],seen=new Set();
+ const out=new Set(),seen=new Set();
  for(let y=0;y<H;y++){
+  const row=Array.from({length:W},(_,x)=>y*W+x);
+  if(row.every(i=>b[i]))row.forEach(i=>out.add(i));
   const s=y*W;if(!b[s]||seen.has(s))continue;
   const g=[s];seen.add(s);let hit=false;
   for(let i=0;i<g.length;i++){
@@ -109,9 +110,9 @@ function bridges(b){
     if(X>=0&&X<W&&Y>=0&&Y<H&&!seen.has(n)&&b[n]===b[s]){seen.add(n);g.push(n)}
    }
   }
-  if(hit)out.push(...g);
+  if(hit)g.forEach(i=>out.add(i));
  }
- return out;
+ return[...out];
 }
 // Drops loose creatures; returns how many rows each one fell
 function settle(b){
@@ -129,7 +130,7 @@ const $=i=>document.getElementById(i),still=matchMedia('(prefers-reduced-motion:
 const KEY='glowbridge';
 const load=k=>{try{return JSON.parse(localStorage.getItem(KEY+k))}catch{return null}};
 const store=(k,v)=>{try{localStorage.setItem(KEY+k,JSON.stringify(v))}catch{}};
-let best=+load('-best')||0,sound=load('-sound')!==false;
+let best=+load('-best')||0;
 let g,mode='menu',t=0,tick=0,gone=[],fell=null,bits=[],note=null,ptr=null;
 const LEDGE=[1,0,0,0,0,2, 1,1,3,0,2,2];
 function fresh(){
@@ -137,15 +138,6 @@ function fresh(){
  return{b,p:newPiece(1),next:newPiece(1),score:0,level:1,freed:0,chain:0};
 }
 const okSave=s=>s&&Array.isArray(s.b)&&s.b.length===W*H&&s.p&&s.next;
-
-let ac;
-function beep(f,d=.08,type='sine',when=0,vol=.12){
- if(!sound||!ac)return;
- const o=ac.createOscillator(),v=ac.createGain(),s=ac.currentTime+when;
- o.type=type;o.frequency.value=f;v.gain.setValueAtTime(vol,s);v.gain.exponentialRampToValueAtTime(.001,s+d);
- o.connect(v).connect(ac.destination);o.start(s);o.stop(s+d);
-}
-function wake(){try{ac??=new(window.AudioContext||window.webkitAudioContext)();ac.resume().catch(()=>{})}catch{}}
 
 function hud(){
  if(g.score>best){best=g.score;store('-best',best)}
@@ -167,15 +159,14 @@ function panel(title,msg,go,again){
 function pause(){
  if(mode==='menu'||mode==='over'||mode==='pause')return;
  steady();if(mode==='over')return;
- mode='pause';ptr=null;save();panel('Paused','Link one kind from cliff to cliff.','Resume',true);
+ mode='pause';ptr=null;save();panel('Paused','Fill a row, or link one kind from cliff to cliff.','Resume',true);
 }
 function play(again){
- wake();if(again||mode==='over')g=fresh();
+ if(again||mode==='over')g=fresh();
  g.on=true;mode='play';tick=0;gone=[];fell=null;$('panel').hidden=true;hud();save();
 }
 function over(){
  const top=g.score>0&&g.score>=best;mode='over';hud();save();
- [330,262,196].forEach((f,i)=>beep(f,.25,'triangle',i*.16));
  panel(top?'New best!':'Lagoon full',`${g.score} points\n${g.freed} creatures freed`,'Play again',false);
 }
 function spawn(){
@@ -187,7 +178,7 @@ function spawn(){
 function lock(){
  let high=false;
  for(const[x,y]of g.p.c){const Y=g.p.y+y;if(Y<0)high=true;else g.b[Y*W+g.p.x+x]=g.p.k}
- g.p.c=[];beep(150,.09,'triangle');
+ g.p.c=[];
  if(high)return over();
  check();
 }
@@ -195,7 +186,6 @@ function check(){
  gone=bridges(g.b);
  if(!gone.length)return mode='play',spawn();
  g.chain++;mode='clear';t=0;
- [0,4,7,12].forEach((n,i)=>beep(392*2**((n+g.chain*2-2)/12),.22,'sine',i*.06));
 }
 function free(){
  const pts=gone.length*10*(g.chain||1)*g.level;g.score+=pts;g.freed+=gone.length;
@@ -206,8 +196,8 @@ function free(){
  const lv=1+(g.freed/45|0),up=lv>g.level;g.level=lv;
  note={s:up?`Level ${lv}`:g.chain>1?`Chain ${g.chain}  +${pts}`:`+${pts}`,a:1.3};
 }
-const move=d=>{if(mode==='play'&&fits(g.b,g.p,d)){g.p.x+=d;beep(300,.03);return true}};
-const spin=()=>{if(mode==='play'&&turn(g.b,g.p))beep(440,.05)};
+const move=d=>{if(mode==='play'&&fits(g.b,g.p,d))g.p.x+=d};
+const spin=()=>{if(mode==='play')turn(g.b,g.p)};
 const down=()=>{if(mode!=='play')return;tick=0;fits(g.b,g.p,0,1)?g.p.y++:lock()};
 const drop=()=>{if(mode!=='play')return;while(fits(g.b,g.p,0,1))g.p.y++;lock()};
 
@@ -330,8 +320,6 @@ function hold(id,fn,again){
 hold('left',()=>move(-1),1);hold('right',()=>move(1),1);hold('turn',spin);hold('drop',drop);
 $('pause').onclick=()=>mode==='pause'?play():pause();
 $('go').onclick=()=>play();$('fresh').onclick=()=>play(true);
-const label=()=>$('snd').textContent=sound?'Sound on':'Sound off';
-$('snd').onclick=()=>{sound=!sound;store('-sound',sound);label();wake();beep(523,.12)};
 addEventListener('keydown',e=>{
  if(e.key==='p'||e.key==='Escape')return mode==='pause'?play():pause();
  const f={ArrowLeft:()=>move(-1),ArrowRight:()=>move(1),ArrowUp:spin,ArrowDown:down,' ':drop}[e.key];
@@ -346,7 +334,7 @@ function start(d){
  const s=okSave(d?.g)?d.g:load('-game');
  if(okSave(s)&&s.on&&s.p.c.length){g=s;mode='pause';panel('Welcome back',`Your game is waiting at ${g.score} points.`,'Resume',true)}
  else g=fresh();
- label();layout();hud();const ro=new ResizeObserver(layout);ro.observe($('wrap'));requestAnimationFrame(frame);
+ layout();hud();const ro=new ResizeObserver(layout);ro.observe($('wrap'));requestAnimationFrame(frame);
 }
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>{pause();return{g:mode==='over'?null:g}});
