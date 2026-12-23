@@ -73,19 +73,20 @@ Drag to steer. Tap to turn. Flick down to drop.</p>
 {
 /* LOGIC: no drawing in here */
 const W=6,H=12;
+// Every cluster has four creatures; n is how often it turns up
 const SHAPES=[
- {n:3,c:[[0,0],[1,0]]},                          // duo
- {n:4,c:[[-1,0],[0,0],[1,0]]},                   // trio
- {n:4,c:[[0,0],[1,0],[0,1]]},                    // bend
- {n:1,c:[[-1,0],[0,0],[1,0],[-1,1],[1,1]]},      // cup
- {n:1,c:[[0,-1],[-1,0],[0,0],[1,0],[0,1]]}];     // star
-// The last two, the big shapes, join in at level 4
+ {n:3,c:[[-1,0],[0,0],[1,0],[2,1]]},    // tail
+ {n:3,c:[[-1,0],[0,0],[1,1],[2,1]]},    // step
+ {n:3,c:[[0,0],[1,0],[0,1],[-1,-1]]},   // kite
+ {n:2,c:[[-1,0],[0,1],[1,0],[2,1]]},    // wave
+ {n:2,c:[[-1,-1],[1,-1],[0,0],[0,1]]},  // fork
+ {n:1,c:[[0,-1],[-1,0],[1,0],[0,1]]}];  // ring
 const BAG=SHAPES.flatMap((s,i)=>Array(s.n).fill(i));
 const at=(b,x,y)=>b[y*W+x];
 const kinds=level=>level<6?3:4;
 const speed=level=>Math.max(.13,.85*.87**(level-1));
 function newPiece(level){
- return{c:SHAPES[BAG[Math.random()*(level<4?BAG.length-2:BAG.length)|0]].c.map(p=>[...p]),k:1+(Math.random()*kinds(level)|0),x:3,y:0};
+ return{c:SHAPES[BAG[Math.random()*BAG.length|0]].c.map(p=>[...p]),k:1+(Math.random()*kinds(level)|0),x:2,y:0};
 }
 const fits=(b,p,dx=0,dy=0,c=p.c)=>c.every(([x,y])=>{
  x+=p.x+dx;y+=p.y+dy;return x>=0&&x<W&&y<H&&(y<0||!at(b,x,y));});
@@ -232,10 +233,18 @@ function creature(q,x,y,s,k,a=1,glow=0){
  if(glow){q.globalAlpha=glow;dot(q,0,0,.48,'#fff')}
  q.restore();
 }
+// A falling cluster: its links first, then its creatures
+function cluster(q,cells,s,k,a=1){
+ q.save();q.globalAlpha=a*.75;q.strokeStyle=HUE[k][1];q.lineWidth=s*.24;q.lineCap='butt';q.beginPath();
+ cells.forEach(([x,y],i)=>cells.slice(i+1).forEach(([X,Y])=>{
+  if(Math.max(Math.abs(X-x),Math.abs(Y-y))<s*1.1){q.moveTo(x,y);q.lineTo(X,Y)}}));
+ q.stroke();q.restore();
+ for(const[x,y]of cells)creature(q,x,y,s,k,a);
+}
 function drawNext(){
  const[w,h]=size(nx,nc);nc.clearRect(0,0,w,h);const p=g.next,xs=p.c.map(a=>a[0]),ys=p.c.map(a=>a[1]);
- const s=17,mx=(Math.min(...xs)+Math.max(...xs))/2,my=(Math.min(...ys)+Math.max(...ys))/2;
- for(const[x,y]of p.c)creature(nc,w/2+(x-mx)*s,h/2+(y-my)*s,s,p.k);
+ const s=14.5,mx=(Math.min(...xs)+Math.max(...xs))/2,my=(Math.min(...ys)+Math.max(...ys))/2;
+ cluster(nc,p.c.map(([x,y])=>[w/2+(x-mx)*s,h/2+(y-my)*s]),s,p.k);
 }
 function drawSea(){
  const[w,h]=size(sea,sc);
@@ -277,8 +286,9 @@ function draw(){
  for(let i=0;i<b.length;i++)if(b[i])creature(c,X(i%W),Y((i/W|0)-(fell?fell[i]*e:0)),S,b[i],1,hot.has(i)?Math.min(.85,t*2):0);
  if(mode==='play'||mode==='pause'){
   const p=g.p;let d=0;while(fits(b,p,0,d+1))d++;
-  if(d)for(const[x,y]of p.c)if(p.y+y+d>=0)creature(c,X(p.x+x),Y(p.y+y+d),S,p.k,.28);
-  for(const[x,y]of p.c)if(p.y+y>=0)creature(c,X(p.x+x),Y(p.y+y),S,p.k);
+  const put=(n,a)=>cluster(c,p.c.filter(q=>p.y+q[1]+n>=0).map(([x,y])=>[X(p.x+x),Y(p.y+y+n)]),S,p.k,a);
+  if(d)put(d,.28);
+  put(0);
  }
  for(const q of bits){c.globalAlpha=Math.max(0,q.a);dot(c,ox+q.x*S,oy+q.y*S,q.r*S,'#e6fff8')}
  if(note){c.globalAlpha=Math.min(1,note.a);c.font='800 34px "Baloo 2",system-ui,sans-serif';c.textAlign='center';c.lineWidth=7;c.lineJoin='round';c.strokeStyle='#052b31';c.fillStyle='#fff';
